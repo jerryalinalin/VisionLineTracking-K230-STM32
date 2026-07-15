@@ -1,0 +1,23 @@
+name: Offline checks
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: K230 logic tests
+        working-directory: vision/k230
+        run: python -m unittest discover -s tests -v
+      - name: Firmware and repository contracts
+        run: |
+          python tests/test_firmware_contract.py
+          python tests/test_repository_contract.py
+      - name: Markdown links
+        run: python tests/check_markdown_links.py

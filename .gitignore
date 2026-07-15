@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+dist/
+build/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*.uvoptx
+*.uvguix.*
+*.dbgconf
+
+# Build outputs
+*.zip
+*.log
+*.o
+*.d
+*.crf
+*.axf
+*.hex
+*.map
+*.dep
+*.lnp
+*.lst
+*.htm
+*.scvd
+
+# Local/private references
+*.pdf
+private/
+
+# OS
+.DS_Store
+Thumbs.db

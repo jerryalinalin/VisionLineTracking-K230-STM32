@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "transport": {
+    "baudrate": 115200,
+    "format": "8N1",
+    "terminator": "\n"
+  },
+  "vectors": [
+    {
+      "name": "no detections",
+      "inputs": [null, null, false, 0, 0, false],
+      "frame": "A00E|D00E|V0|X000|Y000|H0\n"
+    },
+    {
+      "name": "line only",
+      "inputs": [15, -60, false, 0, 0, false],
+      "frame": "A+015|D-060|V0|X000|Y000|H0\n"
+    },
+    {
+      "name": "object and stop line",
+      "inputs": [23, -55, true, 100, -30, true],
+      "frame": "A+023|D-055|V1|X+100|Y-030|H1\n"
+    },
+    {
+      "name": "numeric clamping",
+      "inputs": [999, -999, true, 999, -999, false],
+      "frame": "A+180|D-400|V1|X+400|Y-400|H0\n"
+    }
+  ]
+}
