@@ -1,8 +1,8 @@
-# System architecture
+# 系统架构
 
-## Responsibility split
+## 职责划分
 
-The system separates perception from deterministic motion control.
+系统将视觉感知与确定性的运动控制分离：
 
 ```text
 Image sensor
@@ -21,47 +21,47 @@ STM32 DMA receiver -> VisionProtocol parser -> control data snapshot
                                  stepper pair     servo
 ```
 
-The K230 never sends direct motor commands. It sends observations. The STM32 converts validated observations into actuator commands, which keeps motor timing and task sequencing on one controller.
+K230 不直接发送电机指令，而是发送视觉观测结果。STM32 将通过校验的观测数据转换为执行器指令，使电机时序和任务流程统一由运动控制器负责。
 
-## K230 perception pipeline
+## K230 感知流水线
 
-`vision/k230/src/main.py` owns the frame loop and composes four modules:
+`vision/k230/src/main.py` 管理帧循环，并组合以下模块：
 
-1. `camera.py` configures the image sensor and selected display backend.
-2. `detectors/line.py` fuses weighted black-line ROIs into centre, offset and angle.
-3. `detectors/object.py` reports a colour blob and its image-relative coordinates.
-4. `detectors/horizontal_line.py` combines column ROIs and rejects vertical or strongly tilted structures.
-5. `comm/uart.py` rate-limits and serializes the combined observation.
+1. `camera.py` 配置图像传感器和选定的 display backend。
+2. `detectors/line.py` 融合多个加权黑线 ROI，计算中心位置、偏移量和角度。
+3. `detectors/object.py` 检测颜色 blob，并输出其相对图像坐标。
+4. `detectors/horizontal_line.py` 组合多个 column ROI，排除竖直或倾斜角度过大的结构。
+5. `comm/uart.py` 对组合后的观测结果进行发送频率限制与序列化。
 
-Thresholds, coordinate references and UART parameters are centralized in `config.py`. Hardware-specific imports stay behind test doubles so formatting and detector boundary logic can run under CPython.
+阈值、坐标参考和 UART 参数集中在 `config.py` 中。硬件相关 import 通过 test doubles 隔离，使格式化和检测边界逻辑能够在 CPython 下测试。
 
-## Communication boundary
+## 通信边界
 
-Each UART line contains six ordered fields. The parser rejects malformed lengths, prefixes, signs, sentinels or flags before updating control state. A valid frame is applied as one snapshot with `Vision_ApplyFrame`, preventing line, object and horizontal-line values from different frames from being mixed.
+每个 UART 数据行包含六个顺序固定的字段。parser 会先检查长度、前缀、符号、sentinel 和 flag，只有全部有效时才更新控制状态。有效数据帧通过 `Vision_ApplyFrame` 作为一个完整 snapshot 应用，避免将不同帧中的巡线、目标物和横线数据混合。
 
-The protocol deliberately uses readable fixed-width ASCII for field inspection and simple embedded parsing. Its current trade-off is that it has no checksum or sequence number; deployment should therefore use newline framing, bounded buffers and a data-age timeout if the link is exposed to significant interference. See [`../protocol/uart_protocol.md`](../protocol/uart_protocol.md).
+协议采用便于观察的定长 ASCII，方便现场检查字段和在嵌入式端实现解析。当前协议不包含 checksum 或 sequence number，因此在干扰较强的环境中应结合 newline framing、bounded buffer 和 data-age timeout 使用。详细定义见 [`../protocol/uart_protocol.md`](../protocol/uart_protocol.md)。
 
-## STM32 control pipeline
+## STM32 控制流水线
 
-`Core/Src/main.c` performs four periodic duties:
+`Core/Src/main.c` 周期执行四项任务：
 
-1. service the two operator keys;
-2. parse a completed DMA UART buffer;
-3. atomically apply the validated vision frame;
-4. call `SM_Run()` and yield for a short loop interval.
+1. 处理两个操作按键；
+2. 解析通过 DMA 接收完成的 UART buffer；
+3. 原子地应用经过校验的视觉数据帧；
+4. 调用 `SM_Run()`，随后短暂让出循环执行时间。
 
-`App/CarStateMachine.c` owns mission phase transitions. Tracking and object approach remain data-driven; the post-grab sequence advances by elapsed tick time. Long blocking delays are absent from the mission sequence, so new UART frames can be consumed between stages.
+`App/CarStateMachine.c` 管理任务阶段转换。巡线和目标接近由实时观测数据驱动；抓取后的动作序列按 elapsed tick time 推进。任务流程不使用长时间 blocking delay，因此各阶段之间仍可接收新的 UART frame。
 
-`App/MyCar_Param.c` maps line angle/offset and object image offsets to motion primitives. `App/MyMotor.c`, `App/MySE.c`, and `App/Emm_V5.c` form the actuator-facing layer.
+`App/MyCar_Param.c` 将巡线角度、位置偏差和目标图像偏差映射为运动 primitive。`App/MyMotor.c`、`App/MySE.c` 和 `App/Emm_V5.c` 构成面向执行器的控制层。
 
-## Safety and failure behavior
+## 安全与故障行为
 
-- A malformed frame is not partially applied; vision state is invalidated.
-- Missing line data enters the existing line-search behavior rather than reusing an arbitrary parse result.
-- KEY2 stops the state machine and releases the servo; KEY3 restarts from tracking.
-- `STATE_ERROR` stops motion, while explicit `SM_Stop()` returns to idle.
-- Electrical disconnect, stale-but-valid frames and actuator faults are outside the ASCII protocol; production use should add a watchdog and hard emergency stop.
+- 格式错误的数据帧不会被部分应用，当前视觉状态会被标记为无效。
+- 丢失巡线数据时进入既有寻线行为，不会继续使用任意解析结果。
+- KEY2 停止状态机并释放 servo；KEY3 从巡线阶段重新启动。
+- `STATE_ERROR` 停止运动，显式调用 `SM_Stop()` 后系统回到 idle。
+- 电气断连、仍满足格式但已经过期的数据帧以及执行器故障不在 ASCII 协议的检测范围内；面向实际运行时应增加 watchdog 和硬件 emergency stop。
 
-## Verification boundary
+## 验证边界
 
-CPython tests verify formatting, shared vectors, module defaults and source-level integration contracts. XML parsing verifies the Keil project structure. Hardware APIs, ARM compilation, UART signal integrity, kinematics and closed-loop performance require the target hardware procedure in [`deployment.md`](deployment.md).
+CPython tests 用于验证格式化、共享测试向量、模块默认值和源码级集成契约；XML 解析用于检查 Keil project 结构。硬件 API、ARM 编译、UART signal integrity、kinematics 和 closed-loop performance 应按照 [`deployment.md`](deployment.md) 在目标硬件上验收。
